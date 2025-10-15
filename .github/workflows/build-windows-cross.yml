@@ -1,0 +1,50 @@
+name: Build BitMoneta for Windows (cross-compile)
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+jobs:
+  build-win64:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout this repo (patch + scripts)
+        uses: actions/checkout@v4
+      - name: Install deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential libtool autotools-dev automake pkg-config bsdmainutils curl git python3 \
+                                  nsis g++-mingw-w64-x86-64 mingw-w64 binutils-mingw-w64 zip
+      - name: Clone Bitcoin Core source
+        run: |
+          git clone --depth=1 https://github.com/bitcoin/bitcoin.git bitcoin-src
+          cd bitcoin-src && git submodule update --init --recursive
+      - name: Apply BitMoneta patch
+        run: |
+          bash scripts/apply_bitmoneta_patch.sh
+      - name: Build depends (Windows x86_64)
+        run: |
+          cd bitcoin-src
+          make -C depends -j$(nproc) HOST=x86_64-w64-mingw32
+      - name: Configure with depends
+        run: |
+          cd bitcoin-src
+          ./autogen.sh
+          CONFIG_SITE=$PWD/depends/x86_64-w64-mingw32/share/config.site ./configure --prefix=/depends --disable-tests
+      - name: Build
+        run: |
+          cd bitcoin-src
+          make -j$(nproc)
+      - name: Package portable ZIP (bitcoind/bitcoin-qt/bitcoin-cli)
+        run: |
+          cd bitcoin-src
+          mkdir -p out/win64
+          cp src/bitcoind.exe out/win64/ || true
+          cp src/bitcoin-cli.exe out/win64/ || true
+          cp src/qt/bitcoin-qt.exe out/win64/ || true
+          cp -r share out/win64/share || true
+          cd out && zip -r bitmoneta-win64-portable.zip win64
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: bitmoneta-win64-portable
+          path: bitcoin-src/out/bitmoneta-win64-portable.zip
